@@ -122,8 +122,10 @@ mxfp8_tma_scale_stage(const Mxfp8ScaledTmaDescriptors& maps, const Rows& rows, i
 
 template <class S, bool Full, bool TmaScales, class Output, class Epilogue, class Rows>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void mxfp8_a8_tma_kernel(
-    const __grid_constant__ Mxfp8TmaDescriptors<TmaScales> maps, Mxfp8A8Operands p, Output output,
+    const __grid_constant__ TmaKernelParam<Mxfp8TmaDescriptors<TmaScales>> parameter,
+    Mxfp8A8Operands p, Output output,
     Epilogue epilogue, Rows rows) {
+    const auto& maps = tma_kernel_value(parameter);
     constexpr int BR = S::kBlockRows, BT = S::kBlockTokens, BK = S::kBlockK, ST = S::kStages;
     constexpr int Groups = BK / 32, Words = BK / 128;
     constexpr int SFSteps = 512 / BK, FS = S::kFragmentStages;

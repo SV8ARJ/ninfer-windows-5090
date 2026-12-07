@@ -10,14 +10,15 @@
 namespace ninfer::ops::detail::context_kv {
 namespace {
 
-template <int Hidden, int KVHeads, int Rows, int Columns, int BlockK, int ColumnWarps>
+template <int Hidden, int KVHeads, int Rows, int Columns, int BlockK, int ColumnWarps,
+          bool Nvfp4 = false>
 void launch_mma(const Tensor& x, const Tensor& positions, const Tensor& counts,
                 const int* token_to_seq, DeviceLayers layers,
                 ContextKVMaterializeExecutionEnvelope envelope, const Tensor& scratch,
                 cudaStream_t stream) {
     constexpr int bytes = sizeof(MaterializeStorage<Rows, Columns, BlockK>);
     constexpr auto kernel =
-        context_kv_mma_kernel<Hidden, KVHeads, Rows, Columns, BlockK, ColumnWarps>;
+        context_kv_mma_kernel<Hidden, KVHeads, Rows, Columns, BlockK, ColumnWarps, Nvfp4>;
     (void)common::prepare_shared<bytes, kernel, true>();
     kernel<<<dim3(KVHeads * kHeadDim / Rows, (envelope.max_count * x.ne[2] + Columns - 1) / Columns,
                   2 * kLayers),
@@ -68,12 +69,14 @@ void launch_materialize(
     }
 }
 
-template <int Hidden, int KVHeads, int Rows, int Columns, int BlockK, int ColumnWarps>
+template <int Hidden, int KVHeads, int Rows, int Columns, int BlockK, int ColumnWarps,
+          bool Nvfp4 = false>
 constexpr auto mma_route(int last_column) {
     constexpr bool key_post = Rows < kHeadDim;
     return ContextKVMaterializeImplementation{
         last_column,
-        launch_materialize<KVHeads, launch_mma<Hidden, KVHeads, Rows, Columns, BlockK, ColumnWarps>,
+        launch_materialize<KVHeads,
+                           launch_mma<Hidden, KVHeads, Rows, Columns, BlockK, ColumnWarps, Nvfp4>,
                            key_post>,
         key_post};
 }
@@ -119,6 +122,8 @@ constexpr std::array kQ8H2048{
 #endif
 };
 
+constexpr std::array kNvfp4H5120{mma_route<5120, 8, 64, 32, 128, 2, true>(INT32_MAX)};
+
 } // namespace
 } // namespace ninfer::ops::detail::context_kv
 
@@ -133,6 +138,9 @@ context_kv_materialize_schedule(const ContextKVMaterializeProfile& profile) {
             if (profile.hidden_size == 5120 && profile.kv_heads == 8) return kQ8H5120;
             if (profile.hidden_size == 2048 && profile.kv_heads == 2) return kQ8H2048;
         }
+        if (profile.weight_type == QType::NVFP4 && profile.hidden_size == 5120 &&
+            profile.kv_heads == 8)
+            return kNvfp4H5120;
         if (profile.weight_type == QType::BF16 && profile.hidden_size == 4096 &&
             profile.kv_heads == 4)
             return bf16_context_kv_materialize_schedule();

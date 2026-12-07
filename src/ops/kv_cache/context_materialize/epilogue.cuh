@@ -27,6 +27,8 @@ struct DeviceLayerView {
     __half* cache_v;
     std::int32_t padded_capacity;
     const std::int64_t* offsets;
+    float key_multiplier;
+    float value_multiplier;
 };
 
 struct DeviceLayers {
@@ -52,7 +54,9 @@ inline DeviceLayers make_device_layers(
             common::operand::state_field_base<__nv_bfloat16>(source.cache.k),
             common::operand::state_field_base<__half>(source.cache.v),
             std::int32_t(source.cache.padded_capacity),
-            static_cast<const std::int64_t*>(source.cache.k.records.byte_offsets.data)};
+            static_cast<const std::int64_t*>(source.cache.k.records.byte_offsets.data),
+            profile.weight_type == QType::NVFP4 ? 1.0F / source.key_weight.weight_scale : 1.0F,
+            profile.weight_type == QType::NVFP4 ? 1.0F / source.value_weight.weight_scale : 1.0F};
     }
     return result;
 }

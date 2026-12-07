@@ -10,6 +10,7 @@
 #include "models/registry.h"
 #include "core/startup.h"
 #include "core/platform.h"
+#include "core/process.h"
 
 #include <algorithm>
 #include <chrono>
@@ -311,9 +312,7 @@ BuiltModel<typename Setup::Types> build_local_model(const artifact::Reader& read
     if (options.deployment && options.deployment->ranks.size() == 1) {
         const auto& node = options.deployment->nodes.front();
         for (const auto& [key, value] : node.environment)
-            if (::setenv(key.c_str(), value.c_str(), 1))
-                throw std::system_error(errno, std::generic_category(),
-                                        "set local rank environment");
+            set_local_rank_environment(key.c_str(), value.c_str());
         rank_reader = std::make_unique<artifact::Reader>(node.artifact);
     }
     Setup setup(reader, rank_reader ? *rank_reader : reader, options, Device::cuda(options.device));

@@ -7,8 +7,10 @@ namespace ninfer::ops::detail {
 
 template <class S, bool Full, class O, class E>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void fp8_block_a16_tail_kernel(
-    const __grid_constant__ Fp8TmaDescriptors maps, Fp8BlockA16Operands<> p, O output, E epilogue,
+    const __grid_constant__ TmaKernelParam<Fp8TmaDescriptors> parameter,
+    Fp8BlockA16Operands<> p, O output, E epilogue,
     float* partials, int token_offset, int full_tiles) {
+    const auto& maps = tma_kernel_value(parameter);
     using P        = typename S::TailPlan;
     const int tail = int(blockIdx.x) % P::kTailTiles, rank = int(blockIdx.x) / P::kTailTiles;
     const int groups = p.k / 128;

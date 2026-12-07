@@ -38,8 +38,10 @@ void launch_bf16_pair_mma(Bf16A16Operands a, Bf16A16Operands b, LinearBf16Output
 
 template <class S, bool Full, class Epilogue, class Output>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void bf16_pair_tma_kernel(
-    const __grid_constant__ PairDescriptors descriptors, Output ya, Output yb, int rows, int k,
+    const __grid_constant__ TmaKernelParam<PairDescriptors> parameter,
+    Output ya, Output yb, int rows, int k,
     int offset, int count) {
+    const auto& descriptors = tma_kernel_value(parameter);
     // Keep both descriptors in launch-owned parameter storage; each CTA borrows one pair.
     const auto& maps = blockIdx.y ? descriptors.second : descriptors.first;
     bf16_a16_tma_mma_body<S, Full>(maps, blockIdx.y ? yb : ya, Epilogue{}, rows, k, offset, count);

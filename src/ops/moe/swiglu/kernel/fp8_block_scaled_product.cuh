@@ -273,8 +273,10 @@ __device__ __forceinline__ void scaled_f16_block_tma_body(const Fp8TmaDescriptor
 
 template <class S, class O, class E>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void scaled_f16_block_tma_kernel(
-    const __grid_constant__ Fp8TmaDescriptors maps, ScaledF16BlockOperands p, O output,
+    const __grid_constant__ TmaKernelParam<Fp8TmaDescriptors> parameter,
+    ScaledF16BlockOperands p, O output,
     E epilogue) {
+    const auto& maps = tma_kernel_value(parameter);
     scaled_f16_block_tma_body<S>(maps, p, output, epilogue, int(blockIdx.x));
 }
 } // namespace ninfer::ops::detail::swiglu_ffn

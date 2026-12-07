@@ -47,6 +47,21 @@ set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
 
 # --- Subdirectories ----------------------------------------------------------
+if(WIN32)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR
+     NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    message(FATAL_ERROR "The Windows build requires clang-cl for C and C++.")
+  endif()
+  execute_process(COMMAND "${CMAKE_CXX_COMPILER}" /clang:--print-resource-dir
+    OUTPUT_VARIABLE ninfer_clang_resource_dir
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+  find_library(NINFER_CLANG_BUILTINS NAMES clang_rt.builtins-x86_64
+    PATHS "${ninfer_clang_resource_dir}/lib/windows" NO_DEFAULT_PATH REQUIRED)
+  link_libraries("${NINFER_CLANG_BUILTINS}")
+  set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 add_subdirectory(src)
 if(NINFER_BUILD_APPS)
   add_subdirectory(apps)

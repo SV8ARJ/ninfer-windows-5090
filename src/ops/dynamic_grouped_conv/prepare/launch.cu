@@ -1,5 +1,6 @@
 #include "ops/common/host/launch.h"
 #include "ops/dynamic_grouped_conv/prepare/launch.h"
+#include "ops/linear/kernels/nvfp4/nvfp4_template_launch.cuh"
 #include "core/device.h"
 #include "ops/common/cuda/memory.cuh"
 #include "ops/common/cuda/pipeline.cuh"
@@ -189,6 +190,18 @@ void launch_reduce(Projection projection, const NormSource& source, const Tensor
 template <int Hidden>
 void launch_projection(Projection projection, const Tensor& input, const Weight& weight,
                        float* partial, cudaStream_t stream) {
+    if constexpr (Hidden == 5120) {
+        if (weight.qtype == QType::NVFP4) {
+            using Schedule =
+                Nvfp4ScheduleInstance<Nvfp4A16MmaSchedule<32, 32, 128, 16, 16, 2, 2>, Hidden>;
+            const auto flat = input.view({Hidden, input.ne[1] * input.ne[2]});
+            launch_nvfp4_a16_mma<Schedule>(
+                nvfp4_a16_operands(flat, weight),
+                LinearFloatTileOutput<CoefficientRows<Hidden>>{partial, 0, 0},
+                LinearIdentityEpilogue{}, stream);
+            return;
+        }
+    }
     if (projection.rows == 16 && projection.splits == 8) {
         switch (projection.columns) {
         case 8:

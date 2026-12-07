@@ -159,8 +159,10 @@ struct TmaRouting {
 
 template <class Schedule, int Blocks, int Splits>
 __global__ __launch_bounds__(Schedule::kThreads) void __cluster_dims__(Blocks, 1, Splits)
-    fused_tma(const __grid_constant__ Bf16TmaDescriptors maps, RouteOutput out, int offset,
+    fused_tma(const __grid_constant__ TmaKernelParam<Bf16TmaDescriptors> parameter,
+              RouteOutput out, int offset,
               int count) {
+    const auto& maps = tma_kernel_value(parameter);
     using Epilogue = TmaRouting<Blocks, Splits>;
     bf16_a16_tma_mma_body<Schedule, false, RouteOutput, Epilogue, Splits>(maps, out, Epilogue{}, E,
                                                                           H, offset, count);
@@ -244,7 +246,8 @@ void launch_fused_tma(const Bf16A16Operands& p, float*, RouteOutput out, cudaStr
     common::prepare_shared<bytes, kernel, true>();
     common::for_each_token_slice(p.tokens, TileTokens, [&](int offset, int count) {
         const dim3 grid(common::div_up(count, TileTokens) * Blocks, 1, Splits);
-        kernel<<<grid, Schedule::kThreads, bytes, stream>>>(maps, out, offset, count);
+        fused_tma<Schedule, Blocks, Splits><<<grid, Schedule::kThreads, bytes, stream>>>(
+            maps, out, offset, count);
         CUDA_CHECK(cudaGetLastError());
     });
 }

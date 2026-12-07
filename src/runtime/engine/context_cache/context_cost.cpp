@@ -12,7 +12,7 @@
 #include <system_error>
 #include <utility>
 
-#include <unistd.h>
+#include "core/process.h"
 
 namespace ninfer::runtime {
 
@@ -296,7 +296,7 @@ void write_document_atomic(const std::filesystem::path& path, const Json& docume
     if (!path.parent_path().empty()) { std::filesystem::create_directories(path.parent_path()); }
 
     std::filesystem::path temporary = path;
-    temporary += ".tmp." + std::to_string(static_cast<long long>(::getpid())) + "." +
+    temporary += ".tmp." + std::to_string(process_id()) + "." +
                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     try {
         {

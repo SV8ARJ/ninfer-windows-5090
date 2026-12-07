@@ -168,8 +168,10 @@ fp8_block_a16_tma_body(const Fp8TmaDescriptors& maps, Fp8BlockA16Operands<> p, O
 
 template <class S, bool Full, class O, class E, bool PairedRows = false>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void fp8_block_a16_tma_kernel(
-    const __grid_constant__ Fp8TmaDescriptors maps, Fp8BlockA16Operands<> p, O output, E epilogue,
+    const __grid_constant__ TmaKernelParam<Fp8TmaDescriptors> parameter,
+    Fp8BlockA16Operands<> p, O output, E epilogue,
     int token_offset) {
+    const auto& maps = tma_kernel_value(parameter);
     const int k = S::kStaticK ? S::kStaticK : p.k;
     fp8_block_a16_tma_body<S, Full, false, O, E, PairedRows>(
         maps, p, output, epilogue, token_offset, int(blockIdx.x), 0, k / S::kBlockK, nullptr);

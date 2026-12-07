@@ -19,6 +19,7 @@ inline constexpr int kCodebookGroups = kCodebookRank / kCodebookGroup;
 struct CodebookPlanes {
     const void* data;
     const void* scales;
+    float multiplier = 1.0F;
 };
 
 struct Codebooks {

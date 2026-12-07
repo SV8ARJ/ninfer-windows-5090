@@ -22,4 +22,7 @@ extern const Nvfp4LinearShape kNvfp4N34816K5120;
 extern const Nvfp4LinearShape kNvfp4N5120K6144;
 extern const Nvfp4LinearShape kNvfp4N5120K14336;
 extern const Nvfp4LinearShape kNvfp4N5120K17408;
+extern const Nvfp4LinearShape kNvfp4N256K5120;
+extern const Nvfp4LinearShape kNvfp4N5120K4096;
+extern const Nvfp4LinearShape kNvfp4N5120K25600;
 } // namespace ninfer::ops::detail

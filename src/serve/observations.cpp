@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unistd.h>
+#include "core/process.h"
 
 namespace ninfer::serve {
 namespace {
@@ -90,7 +90,7 @@ ServiceObservations::ServiceObservations() {
     const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(
                             std::chrono::system_clock::now().time_since_epoch())
                             .count();
-    instance_id_ = "serve-" + std::to_string(::getpid()) + '-' + std::to_string(micros);
+    instance_id_ = "serve-" + std::to_string(process_id()) + '-' + std::to_string(micros);
 }
 
 void ServiceObservations::attach(EngineSnapshot baseline) {

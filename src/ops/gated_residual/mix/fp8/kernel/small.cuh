@@ -21,8 +21,10 @@ struct SmallDownSchedule
 // Partition scaling and nonlinearities belong to finish_small_down.
 template <class G, int Columns>
 __global__ __launch_bounds__(SmallDownSchedule<G, Columns>::kThreads,
-                             1) void down_small(const __grid_constant__ Fp8TmaDescriptors maps,
+                             1) void down_small(
+    const __grid_constant__ TmaKernelParam<Fp8TmaDescriptors> parameter,
                                                 float* partials) {
+    const auto& maps = tma_kernel_value(parameter);
     if (threadIdx.x == 0) pdl::trigger_dependents();
     using S            = SmallDownSchedule<G, Columns>;
     constexpr int Rows = S::kBlockRows, K = S::kBlockK, Stages = S::kStages;

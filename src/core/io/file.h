@@ -53,5 +53,9 @@ struct DirectReadWindow {
 [[nodiscard]] DirectReadWindow direct_read_window(FileView file, std::uint64_t offset,
                                                   std::size_t bytes);
 void validate_direct_read(FileView file, std::uint64_t offset, std::span<std::byte> destination);
+#ifdef _WIN32
+[[nodiscard]] std::size_t read_direct(FileView file, std::uint64_t offset,
+                                      std::span<std::byte> destination);
+#endif
 
 } // namespace ninfer::io

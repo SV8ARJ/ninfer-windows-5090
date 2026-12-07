@@ -34,6 +34,13 @@ ValidatedCodebook validate_codebook(const Tensor& codebook, const char* name, De
 ValidatedCodebook validate_codebook(const Weight& codebook, const char* name, Device device) {
     operand::device(codebook.device, device, kOp, name);
     const int rows  = codebook.n;
+    if (codebook.qtype == QType::NVFP4 && codebook.k == kCodebookRank) {
+        const auto geometry = common::validate_nvfp4_weight(codebook, kOp);
+        return {{codebook.qdata, codebook.scales, 1.0F / codebook.weight_scale},
+                operand::range(codebook.qdata, geometry.code_plane_bytes, kOp),
+                operand::range(codebook.scales, geometry.scale_plane_bytes, kOp),
+                codebook.qtype, rows};
+    }
     const bool q8   = codebook.qtype == QType::Q8_G32_FP16;
     const bool bf16 = codebook.qtype == QType::BF16;
     const bool valid_layout =
@@ -107,7 +114,7 @@ void execute(CandidateSelectorInput input, const Tensor& ids, const Tensor& unar
     *next++   = operand::range(drafts, kOp);
     *next++   = operand::range(q, kOp);
     *next++   = operand::range(configs, batch * sizeof(SamplingConfig), kOp);
-    if (pred.type == QType::Q8_G32_FP16) {
+    if (pred.type != QType::BF16) {
         *next++ = pred.scales;
         *next++ = succ.scales;
     }

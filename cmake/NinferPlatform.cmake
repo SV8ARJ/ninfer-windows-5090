@@ -39,7 +39,8 @@ ninfer_validate_cuda_architecture()
 function(ninfer_validate_platform)
   # The toolchain file can change CUDA architectures during project() initialization.
   ninfer_validate_cuda_architecture()
-  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+  if((NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+      NOT (NINFER_TARGET_RTX5090 AND CMAKE_SYSTEM_NAME STREQUAL "Windows")) OR
      NOT CMAKE_SYSTEM_PROCESSOR MATCHES "${NINFER_PROCESSOR_PATTERN}")
     message(FATAL_ERROR
       "${NINFER_TARGET} does not support ${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}")

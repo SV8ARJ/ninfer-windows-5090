@@ -19,8 +19,10 @@ struct TmaUpSchedule : S {
 // fits in two independent 128-byte stages, so neither stage is recycled.
 template <class G, class S, class Epilogue, bool FoldStreams = false>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void up_tma(
-    const __grid_constant__ Fp8TmaDescriptors maps, Fp8A8Operands a, UpOutput output, int offset,
+    const __grid_constant__ TmaKernelParam<Fp8TmaDescriptors> parameter,
+    Fp8A8Operands a, UpOutput output, int offset,
     int count) {
+    const auto& maps = tma_kernel_value(parameter);
     constexpr int Rows = S::kBlockRows, Tokens = S::kBlockTokens, K = S::kBlockK;
     constexpr int F = Rows / G::kStreams;
     static_assert(K == 128 && G::kRank == 2 * K);
@@ -80,7 +82,8 @@ void launch_tma_up(Fp8A8Operands a, UpOutput output, cudaStream_t stream) {
     const int bytes       = common::prepare_shared<S::kSharedBytes, kernel, true>();
     common::for_each_token_slice(a.tokens, S::kBlockTokens, [&](int offset, int count) {
         const int blocks = a.rows / S::kBlockRows * common::div_up(count, S::kBlockTokens);
-        kernel<<<blocks, S::kThreads, bytes, stream>>>(maps, a, output, offset, count);
+        up_tma<G, S, Epilogue, FoldStreams><<<blocks, S::kThreads, bytes, stream>>>(
+            maps, a, output, offset, count);
         CUDA_CHECK(cudaGetLastError());
     });
 }

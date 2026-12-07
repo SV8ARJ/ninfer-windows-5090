@@ -335,7 +335,13 @@ struct RecoveryLedger {
 // relation projection and work geometry; deleted input payloads are immediately reclaimable.
 // New publications participate in the next decision, never enlarge an in-flight action budget.
 template <class Session, class Handle>
+#if defined(_WIN32) && defined(__clang__)
+// clang-cl can emit an aligned SIMD store in this constructor even when the
+// evaluator is constructed in optional storage with only 8-byte alignment.
+class alignas(16) RecoveryCostEvaluation {
+#else
 class RecoveryCostEvaluation {
+#endif
     using Point    = RecoveryPoint<Handle>;
     using Value    = RecoveryValue<Session>;
     using Ledger   = RecoveryLedger<Session, Handle>;

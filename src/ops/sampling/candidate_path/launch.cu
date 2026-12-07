@@ -4,6 +4,7 @@
 #include "ops/common/cuda/pipeline.cuh"
 #include <math_constants.h>
 #include "ops/common/cuda/reduce.cuh"
+#include "ops/common/quant/nvfp4.cuh"
 #include "ops/reduction/online_softmax.cuh"
 #include "ops/sampling/kernels/random.cuh"
 #include <cuda_bf16.h>
@@ -83,6 +84,51 @@ struct Q8Codebook {
     __device__ __forceinline__ static float load_successor(const StagedSuccessors& staged, int c,
                                                            int r) {
         return float(staged.codes[c][r]) * __half2float(staged.scales[c][r / kCodebookGroup]);
+    }
+};
+
+struct Nvfp4Codebook {
+    struct alignas(16) StagedSuccessors {
+        std::uint8_t codes[kCandidates][kRank / 2];
+        std::uint8_t scales[kCandidates][kRank / 16];
+    };
+
+    const std::uint8_t* predecessor;
+    const std::uint8_t* successor;
+    const std::uint8_t* predecessor_scales;
+    const std::uint8_t* successor_scales;
+    float predecessor_multiplier;
+    float successor_multiplier;
+
+    template <bool Gathered>
+    __device__ __forceinline__ void stage_successor(StagedSuccessors& staged, int c, int lane,
+                                                    int token) const {
+        const bool present = !Gathered || token != INT_MAX;
+        const int row = present ? token : 0;
+        if (lane < kRank / 32)
+            stage_codebook_words<Gathered, 16, Cache::cg>(
+                &staged.codes[c][lane * 16],
+                successor + std::int64_t(row) * (kRank / 2) + lane * 16, token);
+        if (lane < kRank / 16)
+            staged.scales[c][lane] =
+                present ? successor_scales[nvfp4_scale_byte_offset(row, lane, kRank)] : 0;
+    }
+
+    __device__ __forceinline__ static float value(std::uint8_t code, std::uint8_t scale,
+                                                  int index, float multiplier) {
+        const float2 pair = decode_nvfp4_e2m1x2(code);
+        return (index & 1 ? pair.y : pair.x) * decode_e4m3(scale) * multiplier;
+    }
+
+    __device__ __forceinline__ float load_predecessor(int token, int r) const {
+        return value(predecessor[std::int64_t(token) * (kRank / 2) + r / 2],
+                     predecessor_scales[nvfp4_scale_byte_offset(token, r / 16, kRank)], r,
+                     predecessor_multiplier);
+    }
+
+    __device__ __forceinline__ float load_successor(const StagedSuccessors& staged, int c,
+                                                    int r) const {
+        return value(staged.codes[c][r / 2], staged.scales[c][r / 16], r, successor_multiplier);
     }
 };
 
@@ -256,7 +302,7 @@ __device__ void score_row(const DeviceArgs<Codebook>& a, std::int64_t column,
         float sum = 0;
 #pragma unroll
         for (int r = lane; r < kRank; r += 32)
-            sum = fmaf(shared.product[r], Codebook::load_successor(shared.successors, c, r), sum);
+            sum = fmaf(shared.product[r], a.codebook.load_successor(shared.successors, c, r), sum);
         sum = warp_reduce_sum(sum);
         if (lane == 0) shared.edge[c] = unary[c] + sum;
     }
@@ -437,6 +483,14 @@ void launch_candidate_path(SelectorPlan plan, CandidateSelectorInput input,
                                  static_cast<const std::int8_t*>(codebooks.successor.data),
                                  static_cast<const __half*>(codebooks.predecessor.scales),
                                  static_cast<const __half*>(codebooks.successor.scales)});
+    } else if (codebooks.type == QType::NVFP4) {
+        const auto& pred = codebooks.predecessor;
+        const auto& succ = codebooks.successor;
+        launch_format(Nvfp4Codebook{static_cast<const std::uint8_t*>(pred.data),
+                                    static_cast<const std::uint8_t*>(succ.data),
+                                    static_cast<const std::uint8_t*>(pred.scales),
+                                    static_cast<const std::uint8_t*>(succ.scales),
+                                    pred.multiplier, succ.multiplier});
     } else {
         launch_format(Bf16Codebook{static_cast<const __nv_bfloat16*>(codebooks.predecessor.data),
                                    static_cast<const __nv_bfloat16*>(codebooks.successor.data)});

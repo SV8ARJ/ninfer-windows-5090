@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #if defined(__x86_64__)
+#    include "core/cpu/system.h"
 #    include <immintrin.h>
 #elif defined(__aarch64__)
 #    include <arm_neon.h>
@@ -146,11 +147,12 @@ void decode_nf4_row_validated(std::span<const std::byte> encoded, const Nf4Bf16L
     const auto* row = reinterpret_cast<const std::uint8_t*>(encoded.data());
     const auto k    = output.size();
 #if defined(__x86_64__)
-    if (__builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl")) {
+    static const auto features = current_cpu_features();
+    if (features.has(CpuFeature::Avx512Bw) && features.has(CpuFeature::Avx512Vl)) {
         decode_avx512(row, k, lut, output.data());
         return;
     }
-    if (__builtin_cpu_supports("avx2")) {
+    if (features.has(CpuFeature::Avx2)) {
         decode_avx2(row, k, lut, output.data());
         return;
     }

@@ -1,3 +1,4 @@
+#include "../deployment_version.h"
 #include "corpus.h"
 #include "evaluation.h"
 #include "options.h"
@@ -186,6 +187,7 @@ int run(const Options& options, const std::shared_ptr<spdlog::logger>& logger,
 } // namespace
 
 int main(int argc, char** argv) {
+    if (ninfer::print_deployment_version(argc, argv)) return 0;
     ninfer::perplexity::Options options;
     try {
         options = ninfer::perplexity::parse_options(argc, argv);

@@ -1,3 +1,4 @@
+#include "../deployment_version.h"
 #include "product/logging/logging.h"
 #include "product/logging/configuration.h"
 #include "product/logging/startup_log.h"
@@ -28,6 +29,7 @@ void handle_signal(int) { g_stop_requested.store(true, std::memory_order_relaxed
 } // namespace
 
 int main(int argc, char** argv) {
+    if (ninfer::print_deployment_version(argc, argv)) return 0;
     ninfer::product::ServeOptions options;
     try {
         options = ninfer::product::parse_serve_options(argc, argv);

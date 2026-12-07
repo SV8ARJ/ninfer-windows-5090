@@ -12,6 +12,7 @@
 namespace ninfer::models::moe::offload {
 
 struct Plan;
+class LayerGraphExecutable;
 
 // A layer snapshot shared by CPU and GPU. Updates and consumers use one compute stream.
 class Partition {

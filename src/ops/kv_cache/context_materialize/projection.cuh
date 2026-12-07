@@ -4,6 +4,7 @@
 #include "ops/common/cuda/mma.cuh"
 #include "ops/common/cuda/pipeline.cuh"
 #include "ops/common/numeric/convert.cuh"
+#include "ops/common/quant/nvfp4.cuh"
 #include "ops/linear/kernels/q8/q8_a16_sliced_k_mma.cuh"
 
 namespace ninfer::ops::detail::context_kv {
@@ -20,7 +21,8 @@ union alignas(16) MaterializeStorage {
     float scores[Columns][Rows];
 };
 
-template <int Hidden, int KVHeads, int Rows, int Columns, int BlockK, int ColumnWarps>
+template <int Hidden, int KVHeads, int Rows, int Columns, int BlockK, int ColumnWarps,
+          bool Nvfp4 = false>
 __global__
 __launch_bounds__(Rows / 16 * ColumnWarps * 32,
                   Rows == 64 && Columns == 32
@@ -80,6 +82,7 @@ __launch_bounds__(Rows / 16 * ColumnWarps * 32,
         };
 
         const auto stage_weight = [&](int k_tile) {
+            if constexpr (Nvfp4) return;
             const int k_begin     = k_tile * kBlockK;
             constexpr int kChunks = kBlockRows * (kBlockK / 16);
             for (int item = tid; item < kChunks; item += kThreads) {
@@ -100,21 +103,36 @@ __launch_bounds__(Rows / 16 * ColumnWarps * 32,
 
         // Signed Q8 codes are exactly representable in BF16. Apply the exact stored FP16
         // scale in FP32 after each 32-wide MMA group; never round a scaled weight to BF16.
-        const auto decode_signed_codes = [&]() {
+        const auto decode_weights = [&](int k_tile) {
             constexpr int kChunksPerRow = kBlockK / 8;
             for (int item = tid; item < kBlockRows * kChunksPerRow; item += kThreads) {
                 const int row      = item / kChunksPerRow;
                 const int chunk    = item - row * kChunksPerRow;
                 const int col      = chunk * 8;
-                const uint2 packed = *reinterpret_cast<const uint2*>(&mainloop.codes[row][col]);
                 common::Bf16x8Bits decoded;
+                if constexpr (Nvfp4) {
+                    const int global_row = row_begin + row;
+                    const int global_col = k_tile * kBlockK + col;
+                    const auto* codes =
+                        weight_codes + std::int64_t(global_row) * (Hidden / 2) + global_col / 2;
+                    const auto scale = weight_scales[
+                        common::nvfp4_scale_byte_offset(global_row, global_col / 16, Hidden)];
+                    decoded.raw = make_uint4(common::nvfp4_scaled_pair_bf16(codes[0], scale),
+                                             common::nvfp4_scaled_pair_bf16(codes[1], scale),
+                                             common::nvfp4_scaled_pair_bf16(codes[2], scale),
+                                             common::nvfp4_scaled_pair_bf16(codes[3], scale));
+                } else {
+                    const uint2 packed =
+                        *reinterpret_cast<const uint2*>(&mainloop.codes[row][col]);
 #pragma unroll
-                for (int pair = 0; pair < 4; ++pair) {
-                    const unsigned word = (pair < 2 ? packed.x : packed.y) >> ((pair & 1) * 16);
-                    const int q0        = static_cast<int>(static_cast<std::int8_t>(word & 0xffu));
-                    const int q1 = static_cast<int>(static_cast<std::int8_t>((word >> 8) & 0xffu));
-                    decoded.pair[pair] =
-                        __floats2bfloat162_rn(static_cast<float>(q0), static_cast<float>(q1));
+                    for (int pair = 0; pair < 4; ++pair) {
+                        const unsigned word =
+                            (pair < 2 ? packed.x : packed.y) >> ((pair & 1) * 16);
+                        const int q0 = static_cast<std::int8_t>(word & 0xffu);
+                        const int q1 = static_cast<std::int8_t>((word >> 8) & 0xffu);
+                        decoded.pair[pair] =
+                            __floats2bfloat162_rn(static_cast<float>(q0), static_cast<float>(q1));
+                    }
                 }
                 common::store_vec(&mainloop.code_values[row][common::swizzle_xor_64(row, col)],
                                   decoded.raw);
@@ -129,17 +147,21 @@ __launch_bounds__(Rows / 16 * ColumnWarps * 32,
         for (int k_tile = 0; k_tile < kKTiles; ++k_tile) {
             common::cp_wait<0>();
             __syncthreads();
-            decode_signed_codes();
+            decode_weights(k_tile);
             __syncthreads();
 
             // Capture scales before the next async weight stage reuses their shared plane.
             float top_scales[kBlockK / 32], bottom_scales[kBlockK / 32];
 #pragma unroll
             for (int g = 0; g < kBlockK / 32; ++g) {
-                top_scales[g] =
-                    __half2float(__ushort_as_half(mainloop.scales[warp_row * 16 + gid][g]));
-                bottom_scales[g] =
-                    __half2float(__ushort_as_half(mainloop.scales[warp_row * 16 + gid + 8][g]));
+                if constexpr (Nvfp4) {
+                    top_scales[g] = bottom_scales[g] = 1.0F;
+                } else {
+                    top_scales[g] =
+                        __half2float(__ushort_as_half(mainloop.scales[warp_row * 16 + gid][g]));
+                    bottom_scales[g] =
+                        __half2float(__ushort_as_half(mainloop.scales[warp_row * 16 + gid + 8][g]));
+                }
             }
             __syncthreads();
             const int next = k_tile + 1;
@@ -210,16 +232,18 @@ __launch_bounds__(Rows / 16 * ColumnWarps * 32,
         auto& scores         = storage.scores;
         const int local_row0 = warp_row * 16 + gid;
         const int local_row1 = local_row0 + 8;
+        const float multiplier = Nvfp4 ? (value ? layer.value_multiplier : layer.key_multiplier)
+                                       : 1.0F;
 #pragma unroll
         for (int token_mma = 0; token_mma < kTokenMmas; ++token_mma) {
             const int column0 = warp_col * kWarpColumns + token_mma * 8 + 2 * lid;
             if (column0 < Columns) {
-                scores[column0][local_row0] = accumulators[token_mma][0];
-                scores[column0][local_row1] = accumulators[token_mma][2];
+                scores[column0][local_row0] = accumulators[token_mma][0] * multiplier;
+                scores[column0][local_row1] = accumulators[token_mma][2] * multiplier;
             }
             if (column0 + 1 < Columns) {
-                scores[column0 + 1][local_row0] = accumulators[token_mma][1];
-                scores[column0 + 1][local_row1] = accumulators[token_mma][3];
+                scores[column0 + 1][local_row0] = accumulators[token_mma][1] * multiplier;
+                scores[column0 + 1][local_row1] = accumulators[token_mma][3] * multiplier;
             }
         }
     }

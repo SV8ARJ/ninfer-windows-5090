@@ -130,8 +130,9 @@ void launch_bf16_a16_sliced_k_mma(const Bf16A16Operands& p, Output output, Epilo
                 throw std::invalid_argument("BF16 sliced-K grid exceeds CUDA grid.x capacity");
             grid = dim3(static_cast<unsigned>(blocks));
         }
-        kernel<<<grid, Schedule::kThreads, bytes, stream>>>(p.x, p.weight, output, epilogue, p.rows,
-                                                            p.k, p.tokens, offset, count);
+        bf16_a16_sliced_k_mma_kernel<Schedule, Output, Epilogue>
+            <<<grid, Schedule::kThreads, bytes, stream>>>(p.x, p.weight, output, epilogue, p.rows,
+                                                         p.k, p.tokens, offset, count);
         CUDA_CHECK(cudaGetLastError());
     });
 }

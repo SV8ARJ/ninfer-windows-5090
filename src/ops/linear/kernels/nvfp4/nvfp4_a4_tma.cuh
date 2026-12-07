@@ -166,11 +166,11 @@ template <class Schedule, class Epilogue, class OutputPolicy, class Rows,
           class Descriptors = Nvfp4A4TmaDescriptors>
 __global__
 __launch_bounds__(Schedule::kThreads, Schedule::kMinBlocksPerSm) void nvfp4_a4_tma_kernel(
-    const __grid_constant__ Descriptors descriptor_set, float alpha,
+    const __grid_constant__ TmaKernelParam<Descriptors> parameter, float alpha,
     const __grid_constant__ Epilogue epilogue, const __grid_constant__ OutputPolicy output,
     int token_count, int output_rows, int input_rows, int token_offset) {
     const int K               = Schedule::kStaticK ? Schedule::kStaticK : input_rows;
-    const auto& descriptors   = nvfp4_tma_descriptor(descriptor_set);
+    const auto& descriptors   = nvfp4_tma_descriptor(tma_kernel_value(parameter));
     constexpr int branches    = Rows::kPaired ? 2 : 1;
     constexpr int loaded_rows = Schedule::kBlockRows / branches;
     static_assert(Schedule::kStages >= 2, "the activation-scale buffer needs two slots");
@@ -420,14 +420,16 @@ void launch_nvfp4_a4_tma_mma(const Nvfp4A4Operands& p, Output output, Epilogue e
     if (!aligned(p.x) || !aligned(p.codes) || !aligned(p.scales) || !aligned(p.x_scales))
         throw std::invalid_argument("NVFP4 TMA operands require 16-byte alignment");
     const auto descriptors = make_nvfp4_a4_tma_descriptors<Schedule, Rows>(p);
+    using Descriptors = std::remove_cv_t<decltype(descriptors)>;
     constexpr int bytes    = sizeof(Nvfp4A4TmaSharedStorage<Schedule, Rows, Epilogue>);
-    constexpr auto kernel  = nvfp4_a4_tma_kernel<Schedule, Epilogue, Output, Rows>;
+    constexpr auto kernel  = nvfp4_a4_tma_kernel<Schedule, Epilogue, Output, Rows, Descriptors>;
     (void)common::prepare_shared<bytes, kernel, true>();
     common::for_each_token_slice(p.tokens, Schedule::kBlockTokens, [&](int offset, int count) {
         const dim3 grid(p.rows / Schedule::kBlockRows,
                         common::div_up(count, Schedule::kBlockTokens));
-        kernel<<<grid, Schedule::kThreads, bytes, stream>>>(descriptors, p.alpha, epilogue, output,
-                                                            offset + count, p.rows, p.k, offset);
+        nvfp4_a4_tma_kernel<Schedule, Epilogue, Output, Rows, Descriptors>
+            <<<grid, Schedule::kThreads, bytes, stream>>>(descriptors, p.alpha, epilogue, output,
+                                                         offset + count, p.rows, p.k, offset);
         CUDA_CHECK(cudaGetLastError());
     });
 }

@@ -114,9 +114,11 @@ __device__ __forceinline__ void consume(Shared<S>& s, int columns, int rotation,
 
 template <class S>
 __global__ __launch_bounds__(S::threads, S::min_blocks) void contract(
-    const __grid_constant__ Maps maps, ExpertMatrixDeviceView bank, ActivationScale input_scale,
+    const __grid_constant__ TmaKernelParam<Maps> parameter,
+    ExpertMatrixDeviceView bank, ActivationScale input_scale,
     ActivationScale product_scale, Groups groups, const float* coefficients, std::uint8_t* product,
     std::uint8_t* product_scales, float* output, int minimum, int maximum, float limit) {
+    const auto& maps = tma_kernel_value(parameter);
     const int population_load = balanced_group_load(groups);
     if (groups.load_range[1] <= minimum ||
         (population_load ? population_load : groups.load_range[0]) > maximum)

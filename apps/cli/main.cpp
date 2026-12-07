@@ -1,3 +1,4 @@
+#include "../deployment_version.h"
 #include "product/config/options.h"
 #include "product/logging/logging.h"
 #include "product/logging/configuration.h"
@@ -257,6 +258,7 @@ void print_generation_summary(const ninfer::GenerationResult& result,
 } // namespace
 
 int main(int argc, char** argv) {
+    if (ninfer::print_deployment_version(argc, argv)) return 0;
     ninfer::product::CliOptions cli;
     try {
         cli = ninfer::product::parse_cli_options(argc, argv);

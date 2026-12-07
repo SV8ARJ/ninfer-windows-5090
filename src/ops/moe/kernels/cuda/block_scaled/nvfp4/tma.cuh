@@ -557,13 +557,15 @@ emit_coalesced(const Job job, const ExpertMatrixDeviceView& bank,
 
 template <class S>
 __global__ __launch_bounds__(S::threads, S::redistribute_registers ? 1 : S::min_blocks) void kernel(
-    const __grid_constant__ Maps maps, const __grid_constant__ ExpertMatrixDeviceView bank,
+    const __grid_constant__ TmaKernelParam<Maps> parameter,
+    const __grid_constant__ ExpertMatrixDeviceView bank,
     const __grid_constant__ clamped::Groups groups,
     const __grid_constant__ ActivationScale input_scale,
     const __grid_constant__ ActivationScale product_scale,
     const __grid_constant__ typename S::Activation activation, const float* coefficients,
     const std::uint8_t* token_scales, std::uint8_t* product, std::uint8_t* scales, float* output,
     int tokens, bool broadcast, const int* selected, int a4_route) {
+    const auto& maps = tma_kernel_value(parameter);
     if (selected && *selected != a4_route) return;
     constexpr int row_tiles = S::rows / S::features;
     const int tasks         = *groups.jobs * row_tiles;

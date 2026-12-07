@@ -2,6 +2,7 @@
 #include "ops/dynamic_grouped_conv/add/launch.h"
 #include "ops/dynamic_grouped_conv/add/finish.cuh"
 #include "core/platform.h"
+#include "ops/linear/projection/nvfp4/nvfp4_dispatch.h"
 #include "core/device.h"
 #include "ops/linear/kernels/q8/q8_schedule.cuh"
 #include "ops/linear/kernels/q8/q8_launch.h"
@@ -98,10 +99,13 @@ void launch(Plan plan, const Tensor& x, const Weight& weight, const Tensor& base
     const int hidden  = residual.ne[0];
     const Tensor flat = x.view({x.ne[0], tokens});
     Tensor result     = projected.view({hidden, tokens});
-    if (plan.projection == Projection::TiledMma)
+    if (weight.qtype == QType::NVFP4) {
+        nvfp4_dispatch(flat, weight, result, LinearPolicy::A16Only, nullptr, stream);
+    } else if (plan.projection == Projection::TiledMma) {
         select_tiled_projection(x.ne[0], plan.tile_index)(flat, weight, result, stream);
-    else
+    } else {
         launch_q8_a16_mma_r64x32_t64_k128_a1(flat, weight, result, stream);
+    }
     if (hidden == 2048)
         launch_finish<2048>(projected, base, delta, residual, x.ne[1], tokens, stream);
     else

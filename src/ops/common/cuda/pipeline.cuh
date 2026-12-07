@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ops/common/cuda/tma_kernel_param.cuh"
+
 #include "ops/common/cuda/memory.cuh"
 
 #include <cuda.h>

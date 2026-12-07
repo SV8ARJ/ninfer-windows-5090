@@ -1,0 +1,26 @@
+#include <winver.h>
+
+1 VERSIONINFO
+ FILEVERSION 0,0,0,@ninfer_deployment_revision@
+ PRODUCTVERSION 0,0,0,@ninfer_deployment_revision@
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "NInfer"
+            VALUE "FileVersion", "@NINFER_DEPLOYMENT_VERSION@"
+            VALUE "ProductName", "NInfer"
+            VALUE "ProductVersion", "@NINFER_DEPLOYMENT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -26,12 +26,10 @@ template <class Schedule, bool FullTokens, class Output, class Epilogue,
           class WeightAccess = Bf16ContiguousTmaWeightAccess>
 __global__ __launch_bounds__(
     Schedule::kThreads,
-    Schedule::kMinBlocksPerSm) void bf16_a16_tma_register_b_kernel(const __grid_constant__
-                                                                       Bf16TmaDescriptors
-                                                                           descriptors,
-                                                                   Output output, Epilogue epilogue,
-                                                                   int rows, int input_rows,
-                                                                   int token_offset, int count) {
+    Schedule::kMinBlocksPerSm) void bf16_a16_tma_register_b_kernel(
+    const __grid_constant__ TmaKernelParam<Bf16TmaDescriptors> parameter,
+    Output output, Epilogue epilogue, int rows, int input_rows, int token_offset, int count) {
+    const auto& descriptors = tma_kernel_value(parameter);
     constexpr int BR = Schedule::kBlockRows, BT = Schedule::kBlockTokens;
     constexpr int BK = Schedule::kBlockK, MT = Schedule::kMmaRows, NT = Schedule::kMmaTokens;
     constexpr int KS  = BK / 16;

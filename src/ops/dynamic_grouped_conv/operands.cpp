@@ -22,6 +22,11 @@ void require_tensor(const Tensor& tensor, DType dtype, std::int32_t d0, std::int
 
 void validate_prepare_weight(const Weight& weight, PrepareGeometry geometry) {
     const auto kHidden = geometry.hidden, kCoefficientRows = geometry.coefficient_rows();
+    if (weight.qtype == QType::NVFP4 && kHidden == 5120 && weight.n == kCoefficientRows &&
+        weight.k == kHidden) {
+        common::validate_nvfp4_weight(weight, kPrepareOp);
+        return;
+    }
     const std::uint64_t kPayloadBytes =
         static_cast<std::uint64_t>(kCoefficientRows) * kHidden * sizeof(std::uint16_t);
     if (weight.qtype != QType::BF16 || weight.layout != QuantLayout::Contiguous ||
@@ -36,12 +41,18 @@ void validate_prepare_weight(const Weight& weight, PrepareGeometry geometry) {
     }
 }
 
-struct Q8PlaneSizes {
+struct PlaneSizes {
     std::size_t codes, scales;
 };
 
-Q8PlaneSizes validate_add_weight(const Weight& weight, int hidden, int input_rows) {
-    const Q8PlaneSizes sizes{std::size_t(hidden) * input_rows,
+PlaneSizes validate_add_weight(const Weight& weight, int hidden, int input_rows) {
+    if (weight.qtype == QType::NVFP4 && hidden == 5120 && weight.n == hidden &&
+        weight.k == input_rows) {
+        const auto g = common::validate_nvfp4_weight(weight, kAddOp);
+        return {static_cast<std::size_t>(g.code_plane_bytes),
+                static_cast<std::size_t>(g.scale_plane_bytes)};
+    }
+    const PlaneSizes sizes{std::size_t(hidden) * input_rows,
                              std::size_t(hidden) * (input_rows / 32) * sizeof(std::uint16_t)};
     if (weight.qtype != QType::Q8_G32_FP16 || weight.layout != QuantLayout::RowSplit ||
         weight.scale_dtype != DType::FP16 || weight.group_size != 32 || weight.group != 32 ||
@@ -61,7 +72,7 @@ Q8PlaneSizes validate_add_weight(const Weight& weight, int hidden, int input_row
 void require_add_nonoverlap(const Tensor& x, const Weight& projection_weight,
                             const Tensor& base_kernel, const Tensor& finish_delta,
                             const Tensor& residual, const MemoryArena& workspace,
-                            Q8PlaneSizes sizes) {
+                            PlaneSizes sizes) {
     const std::array<common::operand::Range, 7> ranges{{
         common::operand::range(x.data, x.bytes(), "dynamic grouped conv"),
         common::operand::range(projection_weight.qdata, sizes.codes, "dynamic grouped conv"),
@@ -81,11 +92,14 @@ void require_prepare_nonoverlap(const Tensor& residual, const Tensor& norm_weigh
                                 const MemoryArena& workspace) {
     const std::size_t kWeightBytes = static_cast<std::size_t>(kernel_projection_weight.n) *
                                      kernel_projection_weight.k * sizeof(std::uint16_t);
+    const bool nvfp4 = kernel_projection_weight.qtype == QType::NVFP4;
     const std::array<common::operand::Range, 7> ranges{{
         common::operand::range(residual.data, residual.bytes(), "dynamic grouped conv"),
         common::operand::range(norm_weight.data, norm_weight.bytes(), "dynamic grouped conv"),
         common::operand::range(base_kernel.data, base_kernel.bytes(), "dynamic grouped conv"),
-        common::operand::range(kernel_projection_weight.qdata, kWeightBytes,
+        common::operand::range(nvfp4 ? kernel_projection_weight.payload
+                                     : kernel_projection_weight.qdata,
+                               nvfp4 ? kernel_projection_weight.payload_bytes : kWeightBytes,
                                "dynamic grouped conv"),
         common::operand::range(prepared.data, prepared.bytes(), "dynamic grouped conv"),
         common::operand::range(finish_delta.data, finish_delta.bytes(), "dynamic grouped conv"),

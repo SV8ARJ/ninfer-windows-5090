@@ -42,7 +42,9 @@ void require_weight(const Weight& w, const ContextKVMaterializeProfile& p, const
         w.padded_shape[1] != p.hidden_size || w.qhigh || w.high_plane_bytes ||
         !common::operand::aligned(w.qdata, 16))
         throw std::invalid_argument(std::string(kOp) + ": invalid " + name);
-    if (p.weight_type == QType::BF16) {
+    if (p.weight_type == QType::NVFP4) {
+        common::validate_nvfp4_weight(w, kOp);
+    } else if (p.weight_type == QType::BF16) {
         if (w.layout != QuantLayout::Contiguous || w.scales || w.group || w.group_size ||
             w.payload_bytes < elements * 2)
             throw std::invalid_argument(std::string(kOp) + ": invalid BF16 " + name);

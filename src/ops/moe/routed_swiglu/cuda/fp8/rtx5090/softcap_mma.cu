@@ -431,12 +431,14 @@ emit_transposed(const float (&acc)[S::mmas_tokens][S::branches][S::mmas_rows][4]
 }
 
 template <class S, bool Tma, int Threads = S::template threads<Tma>>
-__global__ __launch_bounds__(Threads, 1) void grouped(const __grid_constant__ Maps maps,
+__global__ __launch_bounds__(Threads, 1) void grouped(
+                                                      const __grid_constant__ TmaKernelParam<Maps> parameter,
                                                       ExpertMatrixDeviceView bank,
                                                       const __nv_bfloat16* x,
                                                       const float* coefficients,
                                                       SoftcappedActivation activation, int tokens,
                                                       const __grid_constant__ Storage storage) {
+    const auto& maps = tma_kernel_value(parameter);
     constexpr int row_tiles = S::rows / S::features;
     const int job = blockIdx.x / row_tiles, row_begin = blockIdx.x % row_tiles * S::features;
     const auto& g = storage.groups;
@@ -560,8 +562,10 @@ __device__ __forceinline__ void produce_down(Shared<S>& tile, const Maps& maps, 
 
 template <class S, int Threads = S::template threads<true>>
 __global__ __launch_bounds__(Threads, 1) void persistent_down(
-    const __grid_constant__ Maps maps, ExpertMatrixDeviceView bank, const float* coefficients,
+    const __grid_constant__ TmaKernelParam<Maps> parameter,
+    ExpertMatrixDeviceView bank, const float* coefficients,
     const __grid_constant__ Storage storage) {
+    const auto& maps = tma_kernel_value(parameter);
     static_assert(!S::gate && S::a8 && S::bulk && S::swapped && !S::redistribute_registers);
     constexpr int row_tiles = S::rows / S::features;
     const auto& g = storage.groups;
@@ -676,7 +680,7 @@ void launch_stage(const ExpertMatrixDeviceView& bank, const __nv_bfloat16* x,
             common::prepare_shared<sizeof(Shared<Indexed>), grouped<Indexed, false>, true>();
         grouped<Indexed, false>
             <<<jobs*(Indexed::rows / Indexed::features), Indexed::template threads<false>, shared,
-               stream>>>({}, bank, x, coefficients, activation, tokens, storage);
+               stream>>>(Maps{}, bank, x, coefficients, activation, tokens, storage);
     }
     CUDA_CHECK(cudaGetLastError());
 }

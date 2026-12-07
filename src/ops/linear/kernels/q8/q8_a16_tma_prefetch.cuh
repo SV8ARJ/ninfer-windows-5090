@@ -30,8 +30,10 @@ struct Q8A16TmaPrefetchStorage {
 
 template <class Cfg, bool Full, class Output, class Epilogue>
 __global__ __launch_bounds__(Cfg::kThreads, Cfg::kMinBlocksPerSm) void q8_a16_tma_prefetch_kernel(
-    Q8LinearOperands operands, const __grid_constant__ Q8A16TmaDescriptors maps, Output output,
+    Q8LinearOperands operands, const __grid_constant__ TmaKernelParam<Q8A16TmaDescriptors> parameter,
+    Output output,
     Epilogue epilogue, int token_begin, int token_count) {
+    const auto& maps = tma_kernel_value(parameter);
     const auto* __restrict__ scales = operands.scales;
     const int m = operands.rows, k = Cfg::kStaticK > 0 ? Cfg::kStaticK : operands.k,
               n                     = token_begin + token_count;

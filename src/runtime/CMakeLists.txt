@@ -11,6 +11,9 @@ add_library(ninfer_runtime_support STATIC
   observability/execution.cpp
 )
 ninfer_internal_includes(ninfer_runtime_support)
+if(WIN32)
+  target_compile_definitions(ninfer_runtime_support PRIVATE _ENABLE_EXTENDED_ALIGNED_STORAGE)
+endif()
 target_link_libraries(ninfer_runtime_support PUBLIC ninfer_core PRIVATE ninfer::json)
 
 # Public Engine and common contracts; model execution remains in the model layer.

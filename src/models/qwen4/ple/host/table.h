@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
 #include "models/qwen4/ple/parameters.h"
 #include "core/nf4.h"
 
@@ -38,7 +42,13 @@ private:
 
     struct Shard {
         struct Free {
-            void operator()(std::byte* ptr) const noexcept { std::free(ptr); }
+            void operator()(std::byte* ptr) const noexcept {
+#ifdef _WIN32
+                _aligned_free(ptr);
+#else
+                std::free(ptr);
+#endif
+            }
         };
 
         std::unique_ptr<std::byte, Free> rows;

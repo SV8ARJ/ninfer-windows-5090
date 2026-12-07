@@ -199,9 +199,11 @@ struct alignas(128) Descriptors {
 
 template <class S>
 __global__ __launch_bounds__(S::kThreads, S::kMinBlocksPerSm) void tma_projection_kernel(
-    const __grid_constant__ Descriptors descriptors, const __grid_constant__ DeviceLayers layers,
+    const __grid_constant__ TmaKernelParam<Descriptors> parameter,
+    const __grid_constant__ DeviceLayers layers,
     const int* positions, const int* counts, const int* token_to_seq, float* scratch, int width,
     int batch, int min_count, int prefix) {
+    const auto& descriptors = tma_kernel_value(parameter);
     int r, t;
     bf16_mma_tile_coordinates<S>(blockIdx.x, 1024 / S::kBlockRows,
                                  (prefix * batch + S::kBlockTokens - 1) / S::kBlockTokens, r, t);

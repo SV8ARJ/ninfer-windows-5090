@@ -67,7 +67,15 @@ void rmsnorm_dynamic_grouped_conv_prepare(const Tensor& residual, const Tensor& 
     const auto geometry =
         dc::validate_prepare(residual, norm_weight, epsilon, base_kernel, projection, prepared,
                              finish_delta, workspace, execution);
-    const auto plan    = dc::prepare::select_plan(geometry, residual.ne[1], residual.ne[2]);
+    auto plan          = dc::prepare::select_plan(geometry, residual.ne[1], residual.ne[2]);
+    if (projection.qtype == QType::NVFP4) {
+        // One FP32 coefficient plane fits inside either existing workspace route.
+        plan.inverse_offset = std::size_t(geometry.coefficient_rows()) * residual.ne[1] *
+                              residual.ne[2] * sizeof(float);
+        plan.projection.splits = 1;
+        plan.reduction_capacity = residual.ne[1] <= 8 ? 8 : 16;
+        plan.fused = false;
+    }
     auto scope         = workspace.scope();
     const auto storage = workspace.alloc_bytes(plan.workspace_bytes);
     Tensor inverse(storage.subspan(plan.inverse_offset), DType::FP32,
