@@ -9,6 +9,9 @@
 
 namespace ninfer::runtime {
 
+inline constexpr float kThinkingLoopKickTemperature = 1.0F;
+inline constexpr std::uint32_t kThinkingLoopKickTokens = 12;
+
 // A bounded tokenizer or partial media plan supplies a lower bound, not the full prompt length.
 [[nodiscard]] inline std::string context_length_error_message(std::size_t tokens,
                                                               std::size_t max_context,
@@ -24,6 +27,8 @@ struct ResolvedExecutionOptions {
     std::uint32_t requested_output_tokens = 0;
     bool allow_prefix_reuse               = true;
     ThinkingControlOptions thinking;
+    std::optional<float> thinking_temperature;
+    bool thinking_loop_kick = false;
 };
 
 struct ResolvedRequestOptions {

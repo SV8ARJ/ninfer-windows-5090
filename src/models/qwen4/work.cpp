@@ -507,7 +507,7 @@ void WorkContract::validate_commit(const Work& work, std::span<const RowResult> 
                 ((row.cancelled || row.failed)
                      ? (!row.terminal || row.accepted != 0)
                      : (!row.accepted || row.accepted > produced ||
-                        (!row.terminal && row.accepted != produced) || failed)))
+                         (!row.terminal && row.accepted != produced && !proposal) || failed)))
                 throw std::invalid_argument("invalid Qwen4 generated-prefix commit");
         } else {
             const auto processed = scoring ? source.ids.size() : results[b].processed;

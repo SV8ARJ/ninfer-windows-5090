@@ -35,6 +35,15 @@ void HttpServer::handle_chat_completions(const httplib::Request& req, httplib::R
     }
 
     const std::uint64_t req_id = ++request_seq_;
+    const auto temperature = request.generation.sampling.temperature;
+    const bool qwen4 = service_->description().architecture == "Qwen4ForCausalLM";
+    const bool phase_aware = qwen4 &&
+        (temperature ? *temperature == 0.777 : options_.phase_aware_temperature);
+    request.generation.thinking_loop_kick = qwen4 && options_.thinking_loop_kick;
+    if (phase_aware) {
+        request.generation.sampling.temperature = 0.6;
+        request.generation.thinking_temperature = 0.93F;
+    }
     RequestLogMetadata metadata{.http_request_id        = res.get_header_value("x-request-id"),
                                 .model                  = request.model,
                                 .stream                 = request.stream,
@@ -49,6 +58,11 @@ void HttpServer::handle_chat_completions(const httplib::Request& req, httplib::R
             .scheduling         = scheduling_observer(req_id, metadata.http_request_id),
             .first_token        = first_token_observer(req_id),
         };
+        if (request.generation.thinking_loop_kick) {
+            observation.thinking_loop_kick = [this, req_id](float temperature) {
+                operational_log_.thinking_loop_kick(req_id, temperature);
+            };
+        }
         prepared = service_->prepare(
             request.generation,
             request.stream ? GenerationConsumerMode::Streaming : GenerationConsumerMode::Aggregate,
@@ -70,6 +84,9 @@ void HttpServer::handle_chat_completions(const httplib::Request& req, httplib::R
     }
 
     const OpenAIChatResponseIdentity identity = make_openai_chat_response_identity(request.model);
+    if (phase_aware)
+        operational_log_.phase_aware_temperature(
+            req_id, temperature ? "request:0.777" : "server-default", prepared.enable_thinking);
     metadata.response_id                      = identity.id;
     auto lifecycle                            = begin_request(make_request_log_context(
         req_id, "openai_chat_completions", request.generation, metadata, prepared));

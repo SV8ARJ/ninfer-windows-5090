@@ -258,6 +258,7 @@ public:
             auto output = instance_.frontend.make_output_session(
                 prompt, options.stop, options.output, options.execution.thinking,
                 options.constraint, options.tool_choice);
+            if (options.execution.thinking_loop_kick) output.enable_thinking_loop_kick();
             if (Clock::now() >= pending_deadline) {
                 throw RequestError(RequestErrorKind::QueueTimeout,
                                    "inference request expired during grammar preparation");
@@ -717,9 +718,9 @@ private:
     [[nodiscard]] ComputeFlight freeze_members(std::span<const std::uint32_t> lanes,
                                                UnitKind kind) const;
 
-    [[nodiscard]] bool start_prefill(const PrefillMembership& membership);
+    [[nodiscard]] bool start_prefill(PrefillMembership& membership);
 
-    [[nodiscard]] bool start_decode(const RoundMembership& membership);
+    [[nodiscard]] bool start_decode(RoundMembership& membership);
 
     void discard_control_preview(const ComputeFlight& flight) noexcept;
 

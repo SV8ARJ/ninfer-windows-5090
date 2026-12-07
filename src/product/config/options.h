@@ -92,6 +92,8 @@ struct ServeOptions {
     std::string api_key;
     std::optional<std::string> model_id_override;
     bool enable_cors                       = false;
+    bool phase_aware_temperature           = false;
+    bool thinking_loop_kick                = false;
     std::size_t max_request_bytes          = kDefaultMaxRequestBytes;
     std::size_t response_store_max_records = kDefaultResponseStoreRecords;
     std::size_t response_store_max_bytes   = kDefaultResponseStoreBytes;

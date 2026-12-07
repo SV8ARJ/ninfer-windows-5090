@@ -105,6 +105,12 @@ constexpr FieldSpec kFields[] = {
      "Public model alias; empty uses the artifact name.", Scope::Serve},
     {Field::Cors, "server.cors", "--cors", "--no-cors", "", "Permissive CORS headers.",
      Scope::Serve},
+    {Field::PhaseAwareTemperature, "server.phase_aware_temperature", "--phase-aware-temperature",
+     "--no-phase-aware-temperature", "", "Default to phase-aware temperature for Qwen4 chat.",
+     Scope::Serve},
+    {Field::ThinkingLoopKick, "server.thinking_loop_kick", "--thinking-loop-kick",
+     "--no-thinking-loop-kick", "", "Raise Qwen4 chat thinking temperature on detected loops.",
+     Scope::Serve},
     {Field::MaxRequestSize, "server.max_request_size", "--max-request-size", "", "SIZE",
      "HTTP body limit before JSON parsing (384MiB).", Scope::Serve, ConfigurationUnit::Bytes},
     {Field::ResponseRecords, "server.responses.max_records", "--response-store-max-records", "",
@@ -326,6 +332,8 @@ FieldValue parse_field_value(Field field, const RawValue& value, bool command_li
     case Field::Thinking:
     case Field::PreserveThinking:
     case Field::Cors:
+    case Field::PhaseAwareTemperature:
+    case Field::ThinkingLoopKick:
     case Field::RawOutput:
     case Field::PrintTokenIds:
         if (const auto* boolean = std::get_if<bool>(&value)) return *boolean;

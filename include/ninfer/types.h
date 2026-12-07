@@ -263,6 +263,8 @@ struct ExecutionOptions {
     std::uint32_t requested_output_tokens = 0;
     bool allow_prefix_reuse               = true;
     ThinkingControlOptions thinking;
+    std::optional<float> thinking_temperature;
+    bool thinking_loop_kick = false;
 };
 
 struct OutputOptions {
@@ -747,6 +749,8 @@ struct GenerationObservationOptions {
     // Optional for either consumer mode. No scheduling events are retained when unset.
     GenerationSchedulingObserver scheduling;
     GenerationFirstTokenObserver first_token;
+    // Called after a loop escape has been committed, with the original temperature.
+    std::function<void(float)> thinking_loop_kick;
 };
 
 class CancellationView {

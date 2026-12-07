@@ -77,10 +77,15 @@ void EngineCore<Instance>::commit_pending(PendingBatch&& pending, ComputeFlight 
                 continue;
             }
             if (!sampled[row]) continue;
+            const bool stop_at_reasoning_boundary =
+                decode_round && (request->options.execution.thinking_temperature.has_value() ||
+                                 request->options.execution.thinking_loop_kick);
             const OutputDecision decision = request->output.preview_model(
-                row_tokens, request->budget->remaining(), request->budget->limit_reason());
+                row_tokens, request->budget->remaining(), request->budget->limit_reason(),
+                stop_at_reasoning_boundary);
             if (decision.accepted_tokens == 0 || decision.accepted_tokens > count ||
-                (!decision.finished() && decision.accepted_tokens != count) ||
+                (!decision.finished() && decision.accepted_tokens != count &&
+                 !stop_at_reasoning_boundary) ||
                 (decision.finished() && decision.continuation != ContinuationAction::Decode)) {
                 throw std::logic_error("output policy returned an invalid licensed prefix");
             }
@@ -224,7 +229,18 @@ void EngineCore<Instance>::commit_pending(PendingBatch&& pending, ComputeFlight 
             if (!request->capture_pending) request->model_state = EngineRequestState::Prefill;
             continue;
         }
+        const auto kicks = request->output.thinking_loop_kicks();
         auto published = request->output.commit_preview();
+        if (request->output.thinking_loop_kicks() > kicks &&
+            request->output.thinking_loop_kick_remaining() && request->observation.thinking_loop_kick) {
+            const auto& execution = request->options.execution;
+            try {
+                request->observation.thinking_loop_kick(
+                    execution.thinking_temperature.value_or(execution.sampling.temperature));
+            } catch (...) {
+                // A failed observation must not interrupt a committed generation.
+            }
+        }
         auto timing    = record_committed_output(request, accepted);
         append_output(request, std::move(published), std::move(timing), &phase);
         if (request->output.output_error()) {
@@ -359,9 +375,16 @@ EngineCore<Instance>::freeze_members(std::span<const std::uint32_t> lanes, UnitK
 }
 
 template <class Instance>
-[[nodiscard]] bool EngineCore<Instance>::start_prefill(const PrefillMembership& membership) {
+[[nodiscard]] bool EngineCore<Instance>::start_prefill(PrefillMembership& membership) {
     auto flight = freeze_members(membership.lanes,
                                  membership.is_replay ? UnitKind::Replay : UnitKind::Prefill);
+    if (!membership.is_replay) {
+        for (std::size_t row = 0; row < flight.requests.size(); ++row) {
+            const auto& request = *flight.requests[row];
+            if (request.options.execution.thinking_temperature && request.output.in_reasoning())
+                membership.grants[row].temperature = request.options.execution.thinking_temperature;
+        }
+    }
     ExecutionCallScope call(*this);
     const auto ticket = membership.is_replay
                             ? instance_.session->start_replay(flight.sequences.front())
@@ -379,11 +402,19 @@ template <class Instance>
 }
 
 template <class Instance>
-[[nodiscard]] bool EngineCore<Instance>::start_decode(const RoundMembership& membership) {
+[[nodiscard]] bool EngineCore<Instance>::start_decode(RoundMembership& membership) {
     auto flight      = freeze_members(membership.lane_span(), UnitKind::Decode);
     auto constrained = std::span(row_flags_).first(flight.requests.size());
     for (std::size_t row = 0; row < flight.requests.size(); ++row) {
         constrained[row] = flight.requests[row]->output.constrained();
+        const auto& request = *flight.requests[row];
+        if (request.options.execution.thinking_temperature && request.output.in_reasoning())
+            membership.budgets[row].temperature = request.options.execution.thinking_temperature;
+        if (const auto remaining = request.output.thinking_loop_kick_remaining()) {
+            auto& budget = membership.budgets[row];
+            budget.temperature = kThinkingLoopKickTemperature;
+            budget.generated_tokens_remaining = std::min(budget.generated_tokens_remaining, remaining);
+        }
     }
     ExecutionCallScope call(*this);
     const auto ticket =

@@ -1,3 +1,109 @@
+# NInfer on Windows — RTX 5090
+
+This branch ports NInfer to native Windows on the RTX 5090.
+
+## Windows support
+
+- Built with clang-cl and CUDA 13.5 targeting `sm_120a`. Windows executables
+  report their build ID at startup and with `--version`.
+- PNG input is supported through zlib-enabled FFmpeg.
+- The runtime supports the **embedded NVFP4 DFlash2** in the original
+  `qwen3_8_27b_nvfp4full.ninfer` artifact without conversion.
+
+## Phase-aware temperature
+
+The phase-aware sampling and reasoning-loop temperature kick were inspired by
+[SmallTide](https://github.com/raspy135/SmallTide), by **raspy135**. NInfer
+implements these techniques in its own runtime, including per-request
+temperature changes at DFlash2 commit boundaries.
+
+For Qwen4 `/v1/chat/completions`, an explicit `"temperature": 0.777` selects
+**0.93 while thinking** and **0.60 while answering**. With thinking disabled,
+it uses 0.60 throughout. Add `--phase-aware-temperature` to `ninfer-serve.exe`
+to enable the same mode for requests that omit temperature. Any other
+explicit temperature takes precedence and retains its usual behavior.
+
+The server logs activation once per request, including the source:
+
+```text
+req#42 phase-aware temperature enabled | source=request:0.777 | thinking=0.93 | answer=0.60
+```
+
+Different sampling modes can share a batch. If a DFlash2 block crosses the
+thinking boundary, NInfer commits through the closing token and discards the
+suffix sampled at the old temperature. The next round uses the answer
+temperature.
+
+### Experimental reasoning-loop kick
+
+Add `--thinking-loop-kick` to the Qwen4 `ninfer-serve.exe` launch command,
+including when launched through llama-swap. The flag is off by default and
+works independently of `--phase-aware-temperature` and the `0.777` trigger.
+While thinking, NInfer looks for an exact token sequence repeated three times.
+A match boosts that request's temperature to **1.0 for up to 12 thinking
+tokens**, then restores the base temperature with a **48-token cooldown**.
+The boost ends immediately when thinking closes. Greedy requests, thinking
+temperatures already at or above 1.0, and requests with thinking disabled are
+unaffected.
+
+```text
+req#42 reasoning loop detected | temperature kick activated | thinking temperature 0.600 -> 1.00 | up to 12 tokens
+```
+
+The detector can fire on intentional repetition and can miss prolonged
+reasoning that does not repeat exactly. A kick does not guarantee recovery.
+
+### Streaming usage
+
+For streaming benchmarks, send `"stream_options": {"include_usage": true}`
+with `"stream": true`. The final usage chunk reports `completion_tokens` and
+its thinking-token subset, `completion_tokens_details.reasoning_tokens`.
+
+## RTX 5090 measurements
+
+### Qwen4 long-context retrieval
+
+These Windows RTX 5090 runs used Qwen4-35B-A3B, FP8 KV, phase-aware sampling,
+and a 370,000-token context window. Each workload ran twice per mode with
+uncached prompts and a 384-token output cap. Accuracy measures exact retrieval
+of three planted codes.
+
+| Concurrent prompts | Exact retrieval off → on | Median decode tok/s per request off → on | Median batch time off → on |
+|---|---:|---:|---:|
+| 1 × 33K | 2/2 → 2/2 | 322 → 526 | 1.19 → 1.11 s |
+| 4 × 33K | 8/8 → 7/8 | 220 → 310 | 4.81 → 4.94 s |
+| 1 × 132K | 2/2 → 2/2 | 319 → 599 | 4.31 → 4.23 s |
+| 4 × 132K | 8/8 → 8/8 | 208 → 311 | 17.56 → 17.48 s |
+| 2 × 352K | 4/4 → 4/4 | 246 → 400 | 25.92 → 25.87 s |
+
+Off and on refer to DFlash2. It increased median decode speed by **1.4–1.9×**,
+but prefill dominated batch time. The sole retrieval miss hit the output cap
+while still thinking.
+
+### Qwen4 prefill at 250K tokens per request
+
+Each cell is the median of three uncached rounds, with output capped at one
+token. Time runs until the last request reaches its first token. Throughput is
+aggregate across the batch.
+
+| Concurrent 250K prompts | DFlash2 off | DFlash2 on |
+|---|---:|---:|
+| 1 request | 8.20 s · 30.5K tok/s | 8.35 s · 29.9K tok/s |
+| 2 requests | 17.22 s · 29.0K tok/s | 17.18 s · 29.1K tok/s |
+
+### Other decode measurements
+
+- **Qwen3.8-27B, embedded NVFP4 DFlash2:** **213.9 tok/s** in one 96-token
+  smoke run, with 68 draft tokens accepted.
+- **Qwen4, reasoning-loop kick:** **496 tok/s off vs. 500 tok/s on** in a
+  36-request DFlash2 comparison. This small sample showed no clear speed
+  difference.
+
+See the [local deployment notes](testDeploy/README.md) for launcher settings
+and additional validation details.
+
+---
+
 # NInfer
 
 > Native C++/CUDA inference for selected models on RTX 5090 and DGX Spark.

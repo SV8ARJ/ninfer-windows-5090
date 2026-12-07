@@ -53,6 +53,8 @@ enum class Field {
     ApiKey,
     ModelId,
     Cors,
+    PhaseAwareTemperature,
+    ThinkingLoopKick,
     MaxRequestSize,
     ResponseRecords,
     ResponseSize,

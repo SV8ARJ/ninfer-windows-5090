@@ -243,6 +243,12 @@ StartupConfigurationView view(const LaunchOptions& launch, EntryPoint entry, con
         case Field::Cors:
             value = server->enable_cors;
             break;
+        case Field::PhaseAwareTemperature:
+            value = server->phase_aware_temperature;
+            break;
+        case Field::ThinkingLoopKick:
+            value = server->thinking_loop_kick;
+            break;
         case Field::MaxRequestSize:
             value = std::uint64_t{server->max_request_bytes};
             break;

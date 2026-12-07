@@ -505,6 +505,12 @@ ParsedOptions parse(int argc, char** argv, EntryPoint entry,
         case Field::Cors:
             parsed.serve.enable_cors = boolean();
             break;
+        case Field::PhaseAwareTemperature:
+            parsed.serve.phase_aware_temperature = boolean();
+            break;
+        case Field::ThinkingLoopKick:
+            parsed.serve.thinking_loop_kick = boolean();
+            break;
         case Field::MaxRequestSize:
             parsed.serve.max_request_bytes = u64();
             break;

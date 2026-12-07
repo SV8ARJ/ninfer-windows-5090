@@ -2171,6 +2171,25 @@ int test_reasoning_split(const Frontend& frontend) {
               "canonical reasoning close was not accepted");
     (void)canonical_session.commit_preview();
 
+    auto phase_session = frontend.make_output_session(prompt, {});
+    auto speculative_tokens = canonical_tokens;
+    speculative_tokens.push_back(0);
+    const auto phase = phase_session.preview_model(
+        speculative_tokens, static_cast<std::uint32_t>(speculative_tokens.size()),
+        ninfer::FinishReason::OutputLimit, /*stop_at_reasoning_boundary=*/true);
+    failures += check(!phase.finished() && phase.accepted_tokens < speculative_tokens.size(),
+                      "phase change did not discard the old-temperature suffix");
+    const auto phase_output = phase_session.commit_preview();
+    failures += check(!phase_session.in_reasoning() &&
+                          channel_text(phase_output, ninfer::OutputChannel::Content).empty(),
+                      "phase change published answer tokens from the old-temperature round");
+    const auto answer = phase_session.preview_model(std::array<ninfer::TokenId, 1>{0}, 1,
+                                                     ninfer::FinishReason::OutputLimit, true);
+    failures += check(answer.finished() &&
+                          channel_text(phase_session.commit_preview(),
+                                       ninfer::OutputChannel::Content) == "x",
+                      "generation did not resume in the answer phase after truncation");
+
     auto session = frontend.make_output_session(prompt, {});
     const std::array<ninfer::TokenId, 2> tokens{3, 4};
     const auto decision = session.preview_model(tokens, 2, ninfer::FinishReason::OutputLimit);
@@ -2221,6 +2240,34 @@ int test_constrained_thinking_control(const Frontend& frontend) {
     failures +=
         check(channel_text(session.commit_preview(), ninfer::OutputChannel::Content) == " yes",
               "constrained content lost its leading space after thinking");
+    return failures;
+}
+
+int test_thinking_loop_kick(const Frontend& frontend) {
+    auto session = frontend.make_output_session(thinking_prompt(frontend), {});
+    session.enable_thinking_loop_kick();
+    const std::array<ninfer::TokenId, 20> repeated{};
+    const auto preview = [&] {
+        return session.preview_model(repeated, 128, ninfer::FinishReason::OutputLimit, true);
+    };
+    int failures = check(preview().accepted_tokens == 16 && session.thinking_loop_kicks() == 0,
+                         "the loop trigger did not stop the speculative preview transactionally");
+    session.discard_preview();
+    failures += check(preview().accepted_tokens == 16, "discarded preview advanced loop state");
+    (void)session.commit_preview();
+    failures += check(session.thinking_loop_kicks() == 1 &&
+                          session.thinking_loop_kick_remaining() == 12,
+                      "committed repetition did not arm a 12-token kick");
+
+    const auto expiry = preview();
+    failures += check(expiry.accepted_tokens == 12 && !expiry.finished(),
+                      "speculative output passed the end of the boost");
+    (void)session.commit_preview();
+    (void)preview();
+    (void)session.commit_preview();
+    failures += check(session.thinking_loop_kicks() == 1 &&
+                          session.thinking_loop_kick_remaining() == 0,
+                      "the detector rearmed during cooldown");
     return failures;
 }
 
@@ -2921,6 +2968,7 @@ int main() {
     failures += test_reasoning_split(frontend);
     failures += test_thinking_accounting(frontend);
     failures += test_thinking_budget_control(frontend);
+    failures += test_thinking_loop_kick(frontend);
     failures += test_constrained_thinking_control(frontend);
     failures += test_utf8_and_hidden_eos(frontend);
     failures += test_media_cache_reuses_immutable_payload();

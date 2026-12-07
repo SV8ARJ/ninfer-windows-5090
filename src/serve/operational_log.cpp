@@ -4,6 +4,7 @@
 #include "product/logging/pretty_format.h"
 #include "product/logging/configuration.h"
 #include "product/speculative_options.h"
+#include "runtime/contract/request.h"
 
 #include <spdlog/logger.h>
 
@@ -419,6 +420,21 @@ void OperationalLog::write(OperationalRecord record) const {
         logger_->error("{}", record.message);
         return;
     }
+}
+
+void OperationalLog::phase_aware_temperature(std::uint64_t request_id, std::string_view source,
+                                             bool thinking_enabled) const {
+    write({OperationalSeverity::Info,
+           "req#" + std::to_string(request_id) + " phase-aware temperature enabled | source=" +
+               std::string(source) + (thinking_enabled ? " | thinking=0.93" : " | thinking=off") +
+               " | answer=0.60"});
+}
+
+void OperationalLog::thinking_loop_kick(std::uint64_t request_id, float base_temperature) const {
+    logger_->info("req#{} reasoning loop detected | temperature kick activated | "
+                  "thinking temperature {:.3f} -> {:.2f} | up to {} tokens",
+                  request_id, base_temperature, runtime::kThinkingLoopKickTemperature,
+                  runtime::kThinkingLoopKickTokens);
 }
 
 void OperationalLog::request_start(const RequestLogContext& context) const {

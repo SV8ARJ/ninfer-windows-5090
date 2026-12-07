@@ -30,6 +30,13 @@ runtime::ResolvedRequestOptions resolve_request_options(const SamplingPreset& pr
     resolved.execution.requested_output_tokens = options.execution.requested_output_tokens;
     resolved.execution.allow_prefix_reuse      = options.execution.allow_prefix_reuse;
     resolved.execution.thinking                = options.execution.thinking;
+    resolved.execution.thinking_loop_kick      = options.execution.thinking_loop_kick;
+    if (const auto temperature = options.execution.thinking_temperature) {
+        if (!(*temperature >= 0.0F && *temperature <= 2.0F))
+            throw std::invalid_argument("thinking temperature must be in [0, 2]");
+        if (*temperature != resolved.execution.sampling.temperature)
+            resolved.execution.thinking_temperature = temperature;
+    }
     resolved.stop                              = std::move(options.stop);
     resolved.output                            = options.output;
     resolved.constraint                        = options.constraint;
@@ -401,6 +408,18 @@ GenerationHandle Engine::submit(PreparedPrompt prompt, RequestOptions options,
     const ResolvedSamplingParameters resolved_sampling = resolved_options.execution.sampling;
 
     const PromptSummary prompt_summary = prompt.impl_->summary;
+    if (!prompt_summary.thinking_enabled)
+        resolved_options.execution.thinking_temperature.reset();
+    resolved_options.execution.thinking_loop_kick =
+        resolved_options.execution.thinking_loop_kick && prompt_summary.thinking_enabled &&
+        impl_->description.architecture == "Qwen4ForCausalLM" &&
+        resolved_options.execution.thinking_temperature.value_or(resolved_sampling.temperature) >
+            0.0F &&
+        resolved_options.execution.thinking_temperature.value_or(resolved_sampling.temperature) <
+            runtime::kThinkingLoopKickTemperature;
+    if (resolved_options.execution.thinking_temperature &&
+        impl_->description.architecture != "Qwen4ForCausalLM")
+        throw std::invalid_argument("thinking temperature requires a Qwen4 model");
     if (prompt_summary.prompt_tokens > impl_->options.max_context) {
         throw RequestError(RequestErrorKind::ContextLengthExceeded,
                            runtime::context_length_error_message(prompt_summary.prompt_tokens,

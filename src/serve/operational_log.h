@@ -42,6 +42,9 @@ public:
     explicit OperationalLog(std::shared_ptr<spdlog::logger> logger);
 
     void request_start(const RequestLogContext& context) const;
+    void phase_aware_temperature(std::uint64_t request_id, std::string_view source,
+                                 bool thinking_enabled) const;
+    void thinking_loop_kick(std::uint64_t request_id, float base_temperature) const;
     void request_rejected(const RequestRejectionLogContext& context) const;
     void request_done(const RequestLogContext& context, const GenerationOutcome& outcome) const;
     void request_failure(const RequestLogContext& context, const RequestFailure& failure) const;

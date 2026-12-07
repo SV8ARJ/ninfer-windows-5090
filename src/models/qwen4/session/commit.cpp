@@ -203,7 +203,8 @@ CommitResult Session::commit(PendingBatch&& batch,
             ((decision.cancelled || decision.failed)
                  ? (!decision.terminal || decision.accepted_tokens != 0)
                  : (!decision.accepted_tokens || decision.accepted_tokens > produced ||
-                    (!decision.terminal && decision.accepted_tokens != produced) ||
+                    (!decision.terminal && decision.accepted_tokens != produced &&
+                     tx.kind != detail::ComputeTransaction::Kind::Speculative) ||
                     batch.failed_[b])))
             throw std::logic_error("invalid generated-prefix decision");
     }

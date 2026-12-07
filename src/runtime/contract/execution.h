@@ -54,6 +54,7 @@ struct BeginSummary {
 
 struct RoundBudget {
     std::uint32_t generated_tokens_remaining = 0;
+    std::optional<float> temperature;
 };
 
 struct PrefillBudgetPolicy {
@@ -76,6 +77,7 @@ struct PrefillCandidateInfo {
 struct PrefillGrant {
     std::uint32_t max_tokens = 0; // Forward-token cap for this row.
     bool constrained         = false;
+    std::optional<float> temperature;
 };
 
 } // namespace ninfer::runtime

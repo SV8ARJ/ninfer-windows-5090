@@ -117,6 +117,8 @@ Session::start_prefill(std::span<const SequenceHandle> members,
             if (end > begin) p.prepare_write(s, end, tx.context);
             auto row              = p.work_row(s, end - begin);
             row.sample            = end == s.request->summary.prompt_tokens && !capture;
+            if (row.sample && grants[b].temperature)
+                row.sampling.temperature = *grants[b].temperature;
             row.constrained       = row.sample && grants[b].constrained;
             row.sampling_position = end;
             if (row.sample) forward.sample = SampleKind::FirstToken;
@@ -255,6 +257,8 @@ Session::start_decode_round(std::span<const SequenceHandle> members,
             auto& s = p.sequence(members[b]);
             p.prepare_write(s, s.continuation.metadata.main_frontier + 1 + extents[b], tx.context);
             auto row        = p.work_row(s, 1);
+            if (!selection.budgets.empty() && selection.budgets[b].temperature)
+                row.sampling.temperature = *selection.budgets[b].temperature;
             row.constrained = !constrained.empty() && constrained[b];
             tx.rows.push_back(std::move(row));
         }

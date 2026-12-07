@@ -18,6 +18,51 @@ namespace {
 using DecodedOutput                         = std::vector<OutputDelta>;
 constexpr std::string_view kUtf8Replacement = "\xef\xbf\xbd";
 
+struct ThinkingLoopState {
+    static constexpr std::size_t max_period = 128;
+    std::array<TokenId, 3 * max_period> window{};
+    std::size_t seen = 0;
+    std::uint32_t remaining = 0;
+    std::uint32_t cooldown = 0;
+    std::uint32_t kicks = 0;
+
+    // Returns true at a new temperature boundary, after consuming the current token.
+    bool advance(TokenId token, bool can_continue) noexcept {
+        window[seen++ % window.size()] = token;
+        if (remaining) {
+            if (--remaining != 0) return false;
+            cooldown = 48;
+            return true;
+        }
+        if (cooldown) {
+            --cooldown;
+            return false;
+        }
+        if (!can_continue || seen % 8 != 0) return false;
+        const auto previous = [&](std::size_t offset) {
+            return window[(seen - 1 - offset) % window.size()];
+        };
+        for (std::size_t period = 4; period <= std::min(max_period, seen / 3); ++period) {
+            std::size_t offset = 0;
+            for (; offset < period; ++offset) {
+                if (previous(offset) != previous(offset + period) ||
+                    previous(offset) != previous(offset + 2 * period))
+                    break;
+            }
+            if (offset == period) {
+                remaining = runtime::kThinkingLoopKickTokens;
+                ++kicks;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void leave_reasoning() noexcept {
+        seen = remaining = cooldown = 0;
+    }
+};
+
 std::size_t channel_index(OutputChannel channel) noexcept {
     return channel == OutputChannel::Reasoning ? 0 : 1;
 }
@@ -467,6 +512,8 @@ public:
     DecoderState preview_state;
     SemanticThinkingState semantic;
     SemanticThinkingState preview_semantic;
+    std::optional<ThinkingLoopState> thinking_loop;
+    std::optional<ThinkingLoopState> preview_thinking_loop;
     DecodedOutput preview_output;
     PublishedOutput preview_events;
     std::unique_ptr<BodyDecoder> body;
@@ -542,7 +589,8 @@ void OutputSession::discard_preview() {
 
 runtime::OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
                                                      std::uint32_t total_budget_remaining,
-                                                     FinishReason limit_reason) {
+                                                     FinishReason limit_reason,
+                                                     bool stop_at_reasoning_boundary) {
     if (impl_ == nullptr) { throw std::logic_error("output session is empty"); }
     if (impl_->state.terminal) { throw std::logic_error("output session is already terminal"); }
     if (impl_->preview_ready) { throw std::logic_error("output session already has a preview"); }
@@ -562,8 +610,22 @@ runtime::OutputDecision OutputSession::preview_model(std::span<const TokenId> to
 
     impl_->preview_state    = impl_->state;
     impl_->preview_semantic = impl_->semantic;
+    impl_->preview_thinking_loop = impl_->thinking_loop;
     impl_->preview_output.clear();
     impl_->preview_events.clear();
+
+    const auto at_reasoning_boundary = [&](std::uint32_t count) {
+        return stop_at_reasoning_boundary && count < tokens.size() &&
+               impl_->semantic.in_reasoning != impl_->preview_semantic.in_reasoning;
+    };
+    const auto at_loop_boundary = [&](TokenId token, std::uint32_t count) {
+        const auto& thinking = impl_->preview_semantic;
+        if (!impl_->preview_thinking_loop || !thinking.in_reasoning) return false;
+        const bool can_continue =
+            count < total_budget_remaining &&
+            (!thinking.budget || thinking.applied || thinking.model_thinking_tokens < *thinking.budget);
+        return impl_->preview_thinking_loop->advance(token, can_continue) && count < tokens.size();
+    };
 
     const auto complete = [&](std::uint32_t count, FinishReason reason,
                               runtime::ContinuationAction continuation =
@@ -637,6 +699,8 @@ runtime::OutputDecision OutputSession::preview_model(std::span<const TokenId> to
                     return complete(count, FinishReason::StopToken);
                 }
 
+                if (at_reasoning_boundary(count)) return complete(count, FinishReason::None);
+
                 if (impl_->preview_semantic.in_reasoning && impl_->preview_semantic.budget &&
                     !impl_->preview_semantic.applied &&
                     impl_->preview_semantic.model_thinking_tokens ==
@@ -655,6 +719,7 @@ runtime::OutputDecision OutputSession::preview_model(std::span<const TokenId> to
                                         runtime::ContinuationAction::ApplyTargetControl);
                     }
                 }
+                if (at_loop_boundary(token, count)) return complete(count, FinishReason::None);
             }
 
             const auto count = static_cast<std::uint32_t>(tokens.size());
@@ -718,6 +783,8 @@ runtime::OutputDecision OutputSession::preview_model(std::span<const TokenId> to
             terminalize(impl_->preview_state, impl_->policy, impl_->preview_output, count);
             return complete(count, FinishReason::StopToken);
         }
+        if (at_reasoning_boundary(count) || at_loop_boundary(token, count))
+            return complete(count, FinishReason::None);
     }
 
     const auto count = static_cast<std::uint32_t>(tokens.size());
@@ -770,6 +837,7 @@ runtime::OutputDecision OutputSession::preview_control(std::span<const TokenId> 
 
     impl_->preview_state    = impl_->state;
     impl_->preview_semantic = impl_->semantic;
+    impl_->preview_thinking_loop = impl_->thinking_loop;
     impl_->preview_output.clear();
     impl_->preview_events.clear();
     if (impl_->structured) {
@@ -860,6 +928,7 @@ runtime::OutputDecision OutputSession::preview_terminal(FinishReason reason) {
     }
     impl_->preview_state                    = impl_->state;
     impl_->preview_semantic                 = impl_->semantic;
+    impl_->preview_thinking_loop            = impl_->thinking_loop;
     impl_->preview_semantic.control_pending = false;
     impl_->preview_output.clear();
     impl_->preview_events.clear();
@@ -887,6 +956,11 @@ PublishedOutput OutputSession::commit_preview() {
     using std::swap;
     swap(impl_->state, impl_->preview_state);
     swap(impl_->semantic, impl_->preview_semantic);
+    if (impl_->thinking_loop) {
+        swap(impl_->thinking_loop, impl_->preview_thinking_loop);
+        if (!impl_->semantic.in_reasoning || impl_->semantic.control_pending)
+            impl_->thinking_loop->leave_reasoning();
+    }
     impl_->preview_ready = false;
     if (impl_->grammar) impl_->grammar->confirm();
 
@@ -942,6 +1016,22 @@ ToolCallParseDiagnostics OutputSession::tool_call_parse_diagnostics() const noex
 
 std::uint32_t OutputSession::reasoning_tokens() const noexcept {
     return impl_ != nullptr ? impl_->state.reasoning_tokens : 0;
+}
+
+bool OutputSession::in_reasoning() const noexcept {
+    return impl_ != nullptr && impl_->semantic.in_reasoning;
+}
+
+void OutputSession::enable_thinking_loop_kick() {
+    impl_->thinking_loop.emplace();
+}
+
+std::uint32_t OutputSession::thinking_loop_kick_remaining() const noexcept {
+    return in_reasoning() && impl_->thinking_loop ? impl_->thinking_loop->remaining : 0;
+}
+
+std::uint32_t OutputSession::thinking_loop_kicks() const noexcept {
+    return impl_ && impl_->thinking_loop ? impl_->thinking_loop->kicks : 0;
 }
 
 ThinkingBudgetStats OutputSession::thinking_stats() const noexcept {

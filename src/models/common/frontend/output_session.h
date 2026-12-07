@@ -111,7 +111,8 @@ public:
 
     [[nodiscard]] runtime::OutputDecision preview_model(std::span<const TokenId> tokens,
                                                         std::uint32_t total_budget_remaining,
-                                                        FinishReason limit_reason);
+                                                        FinishReason limit_reason,
+                                                        bool stop_at_reasoning_boundary = false);
     [[nodiscard]] std::uint32_t
     model_token_budget_remaining(std::uint32_t total_budget_remaining) const noexcept;
     [[nodiscard]] std::span<const TokenId> pending_control_tokens() const noexcept;
@@ -131,6 +132,10 @@ public:
     [[nodiscard]] std::optional<ToolOutputError> output_error() const;
     [[nodiscard]] ToolCallParseDiagnostics tool_call_parse_diagnostics() const noexcept;
     [[nodiscard]] std::uint32_t reasoning_tokens() const noexcept;
+    [[nodiscard]] bool in_reasoning() const noexcept;
+    void enable_thinking_loop_kick();
+    [[nodiscard]] std::uint32_t thinking_loop_kick_remaining() const noexcept;
+    [[nodiscard]] std::uint32_t thinking_loop_kicks() const noexcept;
     [[nodiscard]] ThinkingBudgetStats thinking_stats() const noexcept;
     [[nodiscard]] std::optional<std::string> matched_stop_string() const;
 

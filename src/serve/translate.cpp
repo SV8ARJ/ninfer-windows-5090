@@ -309,9 +309,11 @@ ninfer::RequestOptions to_request_options(const GenerationRequest& request,
     options.execution.thinking.budget         = request.thinking_budget
                                                     ? request.thinking_budget
                                                     : server.launch.generation.thinking_budget;
-    options.execution.sampling          = resolve_sampling_overrides(request.sampling, server);
-    options.output.raw                  = false;
-    options.output.tool_name_max_length = static_cast<std::uint32_t>(request.tool_name_max_length);
+    options.execution.sampling             = resolve_sampling_overrides(request.sampling, server);
+    options.execution.thinking_temperature = request.thinking_temperature;
+    options.execution.thinking_loop_kick    = request.thinking_loop_kick;
+    options.output.raw                      = false;
+    options.output.tool_name_max_length     = static_cast<std::uint32_t>(request.tool_name_max_length);
     options.stop.strings.reserve(request.stop_strings.size() *
                                  (request.stop_strings_apply_to_reasoning ? 2U : 1U));
     for (const std::string& stop : request.stop_strings) {
